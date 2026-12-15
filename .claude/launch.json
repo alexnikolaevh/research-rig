@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "research-rig",
+      "runtimeExecutable": "uv",
+      "runtimeArgs": ["run", "uvicorn", "research_rig.web.app:app", "--reload", "--port", "8000"],
+      "port": 8000
+    }
+  ]
+}

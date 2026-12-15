@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Research Rig</title>
+<script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+<style>
+  :root { --bg:#f7f7f5; --fg:#1d1d1b; --muted:#6b6b66; --card:#fff; --line:#e3e3de; --accent:#1f5eff; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#151514; --fg:#ecece8; --muted:#9a9a94; --card:#1e1e1c; --line:#2e2e2b; --accent:#7aa2ff; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.5 -apple-system, system-ui, sans-serif; }
+  header { padding:14px 20px; border-bottom:1px solid var(--line); display:flex; justify-content:space-between; align-items:center; }
+  header h1 { font-size:16px; margin:0; }
+  #status { color:var(--muted); font-size:13px; }
+  main { max-width:880px; margin:0 auto; padding:16px; padding-bottom:120px; }
+  .msg { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px 16px; margin:12px 0; overflow-x:auto; }
+  .user { border-left:3px solid var(--accent); }
+  .tools { color:var(--muted); font-size:12px; font-family:ui-monospace, monospace; margin-top:8px; }
+  table { border-collapse:collapse; } td, th { border:1px solid var(--line); padding:4px 8px; }
+  form { position:fixed; bottom:0; left:0; right:0; background:var(--bg); border-top:1px solid var(--line); padding:12px 16px; }
+  .row { max-width:880px; margin:0 auto; display:flex; gap:8px; }
+  textarea { flex:1; resize:none; height:56px; padding:10px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--fg); font:inherit; }
+  button { padding:0 18px; border-radius:8px; border:0; background:var(--accent); color:#fff; font-weight:600; cursor:pointer; }
+  button:disabled { opacity:.5; }
+</style>
+</head>
+<body>
+<header><h1>Research Rig</h1><span id="status">connecting…</span></header>
+<main id="log">
+  <div class="msg">Ask a quant question, e.g. <em>"Compare AAPL and MSFT over the last 2 years: Sharpe, drawdown, correlation, and beta to SPY."</em></div>
+</main>
+<form id="f">
+  <div class="row">
+    <textarea id="q" placeholder="Ask the analyst… (Enter to send, Shift+Enter for newline)"></textarea>
+    <button id="send">Send</button>
+  </div>
+</form>
+<script>
+  const log = document.getElementById('log'), q = document.getElementById('q'), send = document.getElementById('send');
+  let threadId = null;
+
+  fetch('/api/health').then(r => r.json()).then(h => {
+    document.getElementById('status').textContent = `${h.model} · data: ${h.data_provider}`;
+  });
+
+  function add(html, cls) {
+    const d = document.createElement('div');
+    d.className = 'msg ' + (cls || '');
+    d.innerHTML = html;
+    log.appendChild(d);
+    d.scrollIntoView({ behavior: 'smooth' });
+    return d;
+  }
+  const esc = s => s.replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+
+  async function ask(e) {
+    e && e.preventDefault();
+    const text = q.value.trim();
+    if (!text) return;
+    q.value = ''; send.disabled = true;
+    add(esc(text), 'user');
+    const pending = add('<em>Analyzing…</em>');
+    try {
+      const r = await fetch('/api/chat', { method:'POST', headers:{'Content-Type':'application/json'},
+                                           body: JSON.stringify({ message:text, thread_id:threadId }) });
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.detail || r.statusText);
+      threadId = data.thread_id;
+      const tools = data.tool_calls.map(t => `${t.name}(${esc(JSON.stringify(t.args))})`).join('<br>');
+      pending.innerHTML = marked.parse(data.reply) + (tools ? `<div class="tools">${tools}</div>` : '');
+    } catch (err) {
+      pending.innerHTML = `<strong>Error:</strong> ${esc(String(err.message))}`;
+    } finally { send.disabled = false; q.focus(); }
+  }
+  document.getElementById('f').addEventListener('submit', ask);
+  q.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) ask(e); });
+</script>
+</body>
+</html>
